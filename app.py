@@ -10,9 +10,10 @@ from webauthn.helpers.structs import (AuthenticatorSelectionCriteria,
 
 RP_ID = "mybank.localhost"            # the passkey is bound to this domain
 ORIGIN = f"http://{RP_ID}:3100"       # the only origin the server accepts
-USER, PASSWORD = "web", "test"  # demo account only
+USER, PASSWORD = "web", "test"
 
-passkeys = {}                  
+passkeys = {}              
+pending = set()           
 state = {"passkey_only": False}
 loot = []                      # what the fake page captured
 
@@ -71,6 +72,7 @@ def logout():
 
 @bank.post("/passkey-only")
 def passkey_only():
+    # Needs a signed-in user who already has a passkey
     if "user" not in session or not passkeys:
         return "Sign in and add a passkey first", 400
     state["passkey_only"] = True
@@ -109,11 +111,15 @@ def login_options():
     o = generate_authentication_options(rp_id=RP_ID,
         user_verification=UserVerificationRequirement.REQUIRED)
     session["challenge"] = bytes_to_base64url(o.challenge)
+    pending.add(session["challenge"])
     return options_to_json(o)
 
 @bank.post("/login/verify")
 def login_verify():
     challenge = session.pop("challenge", None)
+    if challenge not in pending:
+        challenge = None
+    pending.discard(challenge)        
     cred = passkeys.get(request.json.get("id"))
     if not challenge or not cred:
         return jsonify(error="Unknown passkey"), 401
